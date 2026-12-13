@@ -9,14 +9,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap" rel="stylesheet">
 <style>
   html, body { margin:0; height:100%; overflow:hidden; font-family:system-ui,sans-serif; user-select:none; -webkit-user-select:none; }
-  body {
-    background:
-      radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(0,0,0,.5) 100%),
-      url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='a' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .30  0 0 0 0 .17  0 0 0 0 .07  0 0 0 2.6 -.95'/></filter><filter id='b' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.02' numOctaves='3' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .22  0 0 0 0 .13  0 0 0 0 .05  0 0 0 1.4 -.45'/></filter><filter id='c' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='1.6' numOctaves='2' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .95  0 0 0 0 .82  0 0 0 0 .6  0 0 0 2.4 -1.35'/></filter><rect width='100%' height='100%' fill='%23b88a5b'/><rect width='100%' height='100%' filter='url(%23b)'/><rect width='100%' height='100%' filter='url(%23a)'/><rect width='100%' height='100%' filter='url(%23c)'/></svg>"),
-      #b88a5b;
-  }
+  body { background:#15110e; }
+  /* o fundo do quadro é esta camada própria; a cor/textura vem do que o mestre escolheu (lib.js) */
+  #fundo { position:fixed; inset:0; z-index:0; pointer-events:none; }
   #moldura { position:fixed; inset:0; pointer-events:none; z-index:50; box-shadow:inset 0 0 0 16px var(--b1,#5b3a22), inset 0 0 0 18px var(--b2,#3a2414), inset 0 0 70px 20px rgba(0,0,0,.55); }
-  #stage { position:absolute; left:50%; top:50%; width:1600px; height:900px; transform-origin:center center; }
+  #stage { z-index:1; position:absolute; left:50%; top:50%; width:1600px; height:900px; transform-origin:center center; }
   #docs, #pins, #cords { position:absolute; left:0; top:0; width:1600px; height:900px; }
   #docs { z-index:1; } #cords { z-index:2; overflow:visible; pointer-events:none; } #pins { z-index:3; pointer-events:none; }
   body.t-mover, body.t-ligar, body.t-lupa { cursor:grab; } body.t-escrever { cursor:text; } body.t-marca { cursor:default; }
@@ -77,6 +74,7 @@
 </style>
 </head>
 <body class="t-mover">
+<div id="fundo"></div>
 <div id="stage">
   <div id="docs"></div>
   <svg id="cords" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -103,7 +101,7 @@
 
 <script type="module">
 import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3";
-import { PD, PC, PM, PE, CH_MOV, MODAL_ID, STAGE_W, STAGE_H, PIN_OFF, MARCA_CORES, LIMITE, BORDAS, lerQuadro, idLivre, novoId, tamanho, arred, pinSVG, propriosDoQuadro, kb, fundoQuadro } from "./lib.js";
+import { PD, PC, PM, PE, CH_MOV, MODAL_ID, STAGE_W, STAGE_H, PIN_OFF, MARCA_CORES, LIMITE, QUADROS, BORDAS, lerQuadro, idLivre, novoId, tamanho, arred, pinSVG, propriosDoQuadro, kb, fundoQuadro } from "./lib.js";
 
 const $ = s => document.querySelector(s);
 const stage = $("#stage"), docsEl = $("#docs"), pinsEl = $("#pins"), svg = $("#cords");
@@ -282,14 +280,23 @@ function apagarItem(id) {
 
 /* ---------- sincronização ---------- */
 let aparenciaAtual = "";
-function aplicarAparencia(m) {
-  const e = (m && m[PE]) || {}, chave = (e.q || "") + "|" + (e.b || "");
-  if (chave === aparenciaAtual) return;            // só mexe quando o mestre troca
+function pintar(cor, borda) {
+  const chave = cor + "|" + borda;
+  if (chave === aparenciaAtual) return;
   aparenciaAtual = chave;
-  document.body.style.background = fundoQuadro(e.q);
-  const b = BORDAS[e.b] || BORDAS.madeira, mo = $("#moldura");
+  $("#fundo").style.background = fundoQuadro(cor);
+  const b = BORDAS[borda] || BORDAS.madeira, mo = $("#moldura");
   mo.style.setProperty("--b1", b.c1); mo.style.setProperty("--b2", b.c2);
 }
+const chaveLocal = () => "com.quadro.ordem/estilo/" + (OBR.room?.id ?? "");
+function aplicarAparencia(m) {
+  const e = m && m[PE];
+  if (!e) return;      // sem escolha na atualização: mantém o que já está na tela (nunca volta ao padrão sozinho)
+  const cor = QUADROS[e.q] ? e.q : "madeira", borda = BORDAS[e.b] ? e.b : "madeira";
+  pintar(cor, borda);
+  try { localStorage.setItem(chaveLocal(), JSON.stringify({ q: cor, b: borda })); } catch (err) { /* ignora */ }
+}
+pintar("madeira", "madeira");   // aparência padrão enquanto a sala responde
 function aplicarMeta(m) {
   meta = m;
   aplicarAparencia(m);
@@ -578,6 +585,10 @@ requestAnimationFrame(quadro);
 
 setFerramenta("mover");
 OBR.onReady(async () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(chaveLocal()) || "null");
+    if (s) pintar(QUADROS[s.q] ? s.q : "madeira", BORDAS[s.b] ? s.b : "madeira");
+  } catch (err) { /* ignora */ }
   aplicarMeta(await OBR.room.getMetadata());
   OBR.room.onMetadataChange(aplicarMeta);
   OBR.broadcast.onMessage(CH_MOV, aoReceberMov);
