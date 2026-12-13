@@ -27,6 +27,11 @@
   .doc .t img { max-width:100%; max-height:100%; }
   .doc .n { flex:1; font-size:12px; } .doc .b { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
   .doc button { padding:5px 7px; }
+  .rot { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin:8px 0 4px; } .rot:first-child { margin-top:0; }
+  .sw { display:flex; flex-wrap:wrap; gap:5px; }
+  .sw button.op { display:flex; align-items:center; gap:6px; padding:5px 8px; font-weight:500; border:2px solid transparent; }
+  .sw button.op i { width:14px; height:14px; border-radius:50%; border:1px solid #fff6; flex:none; }
+  .sw button.op.on { border-color:#fff; background:#3b4466; }
   #toast { position:fixed; left:50%; bottom:12px; transform:translateX(-50%); background:#000d; color:#fff; padding:8px 14px; border-radius:20px; font-size:12px; opacity:0; pointer-events:none; transition:opacity .25s; max-width:92%; text-align:center; }
   #toast.v { opacity:1; }
 </style>
@@ -38,6 +43,15 @@
   <div id="jog" hidden><small class="dica">Abrindo o quadro em tela cheia…</small></div>
 
   <div id="gm" hidden>
+    <h2>Aparência do quadro</h2>
+    <div class="card">
+      <div class="rot">Cor do quadro</div>
+      <div class="sw" id="sw-q"></div>
+      <div class="rot">Borda</div>
+      <div class="sw" id="sw-b"></div>
+      <small class="dica" id="uso"></small>
+    </div>
+
     <h2>Adicionar documento</h2>
     <div class="card">
       <div class="row">
@@ -66,7 +80,7 @@
 
 <script type="module">
 import OBR, { buildImageUpload } from "https://esm.sh/@owlbear-rodeo/sdk@3";
-import { BASE, PD, PC, PM, MODAL_ID, lerQuadro, idLivre, tamanho, arred } from "./lib.js";
+import { BASE, PD, PC, PM, PE, MODAL_ID, LIMITE, QUADROS, BORDAS, lerQuadro, idLivre, tamanho, arred, propriosDoQuadro, kb } from "./lib.js";
 
 const $ = s => document.querySelector(s);
 let imgAtual = "", meta = {}, papel = "PLAYER", ultimaAbertura = 0;
@@ -91,9 +105,37 @@ async function abrirQuadro() {
 
 async function gravar(update) {
   const atual = await OBR.room.getMetadata();
-  if (tamanho({ ...atual, ...update }) > 15500) { toast("Sem espaço na sala. Remova algum documento."); return false; }
-  await OBR.room.setMetadata(update); return true;
+  // só conta o que é deste quadro (a sala também guarda dados de outras extensões)
+  const proprio = tamanho({ ...propriosDoQuadro(atual), ...update });
+  if (proprio > LIMITE) { toast(`O quadro está cheio (${kb(proprio)} KB). Remova algum documento.`); return false; }
+  try { await OBR.room.setMetadata(update); }
+  catch (e) { toast(`A sala está cheia: quadro ${kb(proprio)} KB, sala toda ${kb(tamanho({ ...atual, ...update }))} KB. Outras extensões usam o mesmo espaço.`); return false; }
+  return true;
 }
+
+/* ---------- aparência (só o mestre) ---------- */
+async function escolher(campo, id) {
+  const e = { q: "madeira", b: "madeira", ...(meta[PE] || {}), [campo]: id };
+  try { await OBR.room.setMetadata({ [PE]: { q: e.q, b: e.b } }); }
+  catch (err) { toast("Não consegui trocar a aparência."); }
+}
+function montarAparencia() {
+  const e = meta[PE] || {};
+  const mk = (box, tabela, atual, campo) => {
+    box.innerHTML = "";
+    for (const [id, o] of Object.entries(tabela)) {
+      const b = document.createElement("button"); b.className = "op" + (id === atual ? " on" : "");
+      const i = document.createElement("i"); i.style.background = o.cor || o.c1;
+      b.append(i, o.nome); b.onclick = () => escolher(campo, id); box.append(b);
+    }
+  };
+  mk($("#sw-q"), QUADROS, QUADROS[e.q] ? e.q : "madeira", "q");
+  mk($("#sw-b"), BORDAS, BORDAS[e.b] ? e.b : "madeira", "b");
+}
+function mostrarUso() {
+  $("#uso").textContent = `Espaço: quadro ${kb(tamanho(propriosDoQuadro(meta)))} KB · sala toda ${kb(tamanho(meta))} KB (limite do Owlbear ≈ 16 KB)`;
+}
+function atualizarGM() { renderLista(); montarAparencia(); mostrarUso(); }
 
 function mostrarImg(url) {
   imgAtual = url || "";
@@ -160,7 +202,7 @@ function renderLista() {
 function aplicarPapel(p) {
   papel = p;
   $("#gm").hidden = p !== "GM"; $("#jog").hidden = p === "GM";
-  renderLista();
+  atualizarGM();
 }
 
 $("#abrir").onclick = abrirQuadro;
@@ -189,7 +231,7 @@ OBR.onReady(async () => {
   meta = await OBR.room.getMetadata();
   aplicarPapel(await OBR.player.getRole());
   OBR.player.onChange(p => { if (p.role !== papel) aplicarPapel(p.role); });
-  OBR.room.onMetadataChange(m => { meta = m; renderLista(); });
+  OBR.room.onMetadataChange(m => { meta = m; atualizarGM(); });
   // Jogadores: ao clicar na extensão, o quadro abre em tela cheia.
   const auto = () => { if (papel !== "GM") abrirQuadro(); };
   try { if (await OBR.action.isOpen()) auto(); OBR.action.onOpenChange(o => { if (o) auto(); }); } catch (e) {}
