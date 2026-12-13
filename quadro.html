@@ -15,7 +15,7 @@
       url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='a' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .30  0 0 0 0 .17  0 0 0 0 .07  0 0 0 2.6 -.95'/></filter><filter id='b' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='.02' numOctaves='3' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .22  0 0 0 0 .13  0 0 0 0 .05  0 0 0 1.4 -.45'/></filter><filter id='c' x='0' y='0' width='1' height='1'><feTurbulence type='fractalNoise' baseFrequency='1.6' numOctaves='2' seed='11' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .95  0 0 0 0 .82  0 0 0 0 .6  0 0 0 2.4 -1.35'/></filter><rect width='100%' height='100%' fill='%23b88a5b'/><rect width='100%' height='100%' filter='url(%23b)'/><rect width='100%' height='100%' filter='url(%23a)'/><rect width='100%' height='100%' filter='url(%23c)'/></svg>"),
       #b88a5b;
   }
-  #moldura { position:fixed; inset:0; pointer-events:none; z-index:50; box-shadow:inset 0 0 0 16px #5b3a22, inset 0 0 0 18px #3a2414, inset 0 0 70px 20px rgba(0,0,0,.55); }
+  #moldura { position:fixed; inset:0; pointer-events:none; z-index:50; box-shadow:inset 0 0 0 16px var(--b1,#5b3a22), inset 0 0 0 18px var(--b2,#3a2414), inset 0 0 70px 20px rgba(0,0,0,.55); }
   #stage { position:absolute; left:50%; top:50%; width:1600px; height:900px; transform-origin:center center; }
   #docs, #pins, #cords { position:absolute; left:0; top:0; width:1600px; height:900px; }
   #docs { z-index:1; } #cords { z-index:2; overflow:visible; pointer-events:none; } #pins { z-index:3; pointer-events:none; }
@@ -103,7 +103,7 @@
 
 <script type="module">
 import OBR from "https://esm.sh/@owlbear-rodeo/sdk@3";
-import { PD, PC, PM, CH_MOV, MODAL_ID, STAGE_W, STAGE_H, PIN_OFF, MARCA_CORES, lerQuadro, idLivre, novoId, tamanho, arred, pinSVG } from "./lib.js";
+import { PD, PC, PM, PE, CH_MOV, MODAL_ID, STAGE_W, STAGE_H, PIN_OFF, MARCA_CORES, LIMITE, BORDAS, lerQuadro, idLivre, novoId, tamanho, arred, pinSVG, propriosDoQuadro, kb, fundoQuadro } from "./lib.js";
 
 const $ = s => document.querySelector(s);
 const stage = $("#stage"), docsEl = $("#docs"), pinsEl = $("#pins"), svg = $("#cords");
@@ -262,8 +262,14 @@ function dimensionar(d) {
 function removerDoc(d) { d.el.remove(); d.pin.remove(); docs.delete(d.id); }
 
 async function escrever(update) {
-  if (tamanho({ ...meta, ...update }) > 15500) { toast("Sem espaço na sala. Remova alguma coisa do quadro."); return false; }
-  try { await OBR.room.setMetadata(update); } catch (e) { return false; }
+  // só conta o que é deste quadro (a sala também guarda dados de outras extensões)
+  const proprio = tamanho({ ...propriosDoQuadro(meta), ...update });
+  if (proprio > LIMITE) { toast(`O quadro está cheio (${kb(proprio)} KB). Remova alguma coisa.`); return false; }
+  try { await OBR.room.setMetadata(update); }
+  catch (e) {
+    toast(`A sala está cheia: quadro ${kb(proprio)} KB, sala toda ${kb(tamanho({ ...meta, ...update }))} KB. Outras extensões usam o mesmo espaço.`);
+    return false;
+  }
   return true;
 }
 function apagarItem(id) {
@@ -275,8 +281,18 @@ function apagarItem(id) {
 }
 
 /* ---------- sincronização ---------- */
+let aparenciaAtual = "";
+function aplicarAparencia(m) {
+  const e = (m && m[PE]) || {}, chave = (e.q || "") + "|" + (e.b || "");
+  if (chave === aparenciaAtual) return;            // só mexe quando o mestre troca
+  aparenciaAtual = chave;
+  document.body.style.background = fundoQuadro(e.q);
+  const b = BORDAS[e.b] || BORDAS.madeira, mo = $("#moldura");
+  mo.style.setProperty("--b1", b.c1); mo.style.setProperty("--b2", b.c2);
+}
 function aplicarMeta(m) {
   meta = m;
+  aplicarAparencia(m);
   const { docs: lista, cords, marks } = lerQuadro(m);
   const vivos = new Set();
   for (const v of lista) {
