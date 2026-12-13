@@ -116,8 +116,11 @@ async function gravar(update) {
 /* ---------- aparência (só o mestre) ---------- */
 async function escolher(campo, id) {
   const e = { q: "madeira", b: "madeira", ...(meta[PE] || {}), [campo]: id };
-  try { await OBR.room.setMetadata({ [PE]: { q: e.q, b: e.b } }); }
-  catch (err) { toast("Não consegui trocar a aparência."); }
+  try {
+    await OBR.room.setMetadata({ [PE]: { q: e.q, b: e.b } });
+    const conferir = async () => { const m = await OBR.room.getMetadata(); if (m[PE]?.[campo] !== id) toast("A sala não guardou a escolha (provável sala cheia). Veja o espaço abaixo."); };
+    await conferir(); setTimeout(() => conferir().catch(() => {}), 5000);
+  } catch (err) { toast("Não consegui trocar a aparência."); }
 }
 function montarAparencia() {
   const e = meta[PE] || {};
